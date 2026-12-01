@@ -1,98 +1,104 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEffect, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import type { AccelerometerReading } from "../../modules/motion-sensors/src/MotionSensors.types";
+import MotionSensors from "../../modules/motion-sensors/src/MotionSensorsModule";
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+export default function Index() {
+  const [isTracking, setIsTracking] = useState(false);
+  const [stats, setStats] = useState<AccelerometerReading | null>(null);
+  const magnitude = stats
+  ? Math.sqrt(stats.x ** 2 + stats.y ** 2 + stats.z ** 2)
+  : 0;
+  const lastUIUpdate = useRef<number>(0);
+  const recordReadings = useRef<AccelerometerReading[]>([])
+  useEffect(()=>{
+    const subscription = MotionSensors.addListener('onAccelerometerUpdate', 
+      (reading: AccelerometerReading) => {
+        recordReadings.current.push(reading);
+        if (reading.timestamp - lastUIUpdate.current >= 0.2) {
+          setStats(reading);
+          lastUIUpdate.current = reading.timestamp;
+        }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, []);
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
+  const calculateStatistics = (readings: AccelerometerReading[]) => {
+    if (readings.length < 2) return;
+
+    const timeTaken = readings[readings.length - 1].timestamp - readings[0].timestamp;
+    const intervalArr: number[] = readings
+    .slice(1)
+    .map((reading, index) =>
+      reading.timestamp - readings[index].timestamp
   );
+  const avgInterval = timeTaken / (readings.length - 1);
+  const samplingFrequency = 1 / avgInterval;
+  const minInterval = Math.min(...intervalArr);
+  const maxInterval = Math.max(...intervalArr);
+  return {
+    timeTaken,
+    avgInterval,
+    minInterval,
+    maxInterval,
+    samplingFrequency,
+    readingsCount: readings.length,
+  }
 }
 
-export default function HomeScreen() {
+  const handleStartTracking = () => {
+    if (isTracking) {
+      MotionSensors.stopAccelerometerUpdates();
+      setIsTracking(false);
+      const statistics = calculateStatistics(recordReadings.current);
+      console.log("Statistics", statistics);
+      return;
+    }
+    setIsTracking(true);
+    recordReadings.current = [];
+    MotionSensors.startAccelerometerUpdates();
+  }
+
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+    <View style={styles.container}>
+      <View style={styles.statsContainer}>
+        <Text style={styles.text}>Accelerometer Readings</Text>
+        <Text style={styles.text}>x: {stats?.x.toFixed(3)}</Text>
+        <Text style={styles.text}>y: {stats?.y.toFixed(3)}</Text>
+        <Text style={styles.text}>z: {stats?.z.toFixed(3)}</Text>
+        <Text style={styles.text}>timestamp: {stats?.timestamp.toFixed(3)}</Text>
+        <Text style={styles.text}>magnitude: {magnitude.toFixed(3)}</Text>
+      </View>
+      <Pressable
+        onPress={handleStartTracking}
+        style={[styles.button]}
+      >
+        <Text>{isTracking ? 'Stop Tracking' : 'Start Tracking'}</Text>
+      </Pressable>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor:'#000',
   },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+  statsContainer: {
+    marginBottom: 20,
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+  button: {
+    backgroundColor: '#fff',
+    padding: 10,
+    borderRadius: 5,
   },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  text: {
+    color: '#fff',
+    fontSize: 20,
+    marginBottom: 10,
   },
 });

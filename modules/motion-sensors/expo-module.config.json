@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android", "web"],
+  "apple": {
+    "modules": ["MotionSensorsModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.motionsensors.MotionSensorsModule"]
+  }
+}
